@@ -1,0 +1,11 @@
+[project]
+name = "ssh-hybrid-detector"
+version = "0.1.0"
+description = "SSH brute-force detection: rules for known log formats, Claude only for the rest"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=1.7.0",
+    "pydantic>=2.0",
+    "python-dotenv>=1.2.3",
+]

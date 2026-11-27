@@ -1,0 +1,9 @@
+{
+ "model": "claude-haiku-4-5",
+ "api_calls": 27,
+ "refused": 0,
+ "input_tokens": 16929,
+ "output_tokens": 881,
+ "cost_usd": 0.021334,
+ "note": "cost recomputed from the recorded tokens (a price-lookup bug showed $0)"
+}
