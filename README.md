@@ -3,6 +3,12 @@
 **SSH brute-force detection that uses rules where they work and an LLM only
 where they don't.**
 
+> **Part of a four-step series on SSH brute-force detection:**
+> 1. [ssh-log-analyzer](https://github.com/rrahulvenkat/ssh-log-analyzer): regex rules
+> 2. [log-analyzer-agent](https://github.com/rrahulvenkat/log-analyzer-agent): Claude reads each line
+> 3. [ssh-detection-eval](https://github.com/rrahulvenkat/ssh-detection-eval): the two compared
+> 4. **ssh-hybrid-detector** (this repo): rules first, Claude for the rest
+
 My [regex vs LLM comparison](https://github.com/rrahulvenkat/ssh-detection-eval)
 found that on known sshd formats, rules match the LLM's accuracy for free,
 100,000 times faster. It also found that the LLM's accuracy came from rule-based
@@ -134,6 +140,14 @@ Options: `--threshold 5 --window 10` (failed logins per minutes),
 `--cache FILE` (save answers so a re-run is free), and `--model` (default
 `claude-opus-5-5`). Exit codes: `0` nothing found, `1` brute force found,
 `2` error.
+
+**On a real server** this is the tool to use: it reads raw syslog lines
+(`/var/log/auth.log`, or `/var/log/secure` on RHEL and Fedora), including
+OpenSSH 9.8's `sshd-session` lines. On a system that only keeps the systemd
+journal, export it in the same format first, into `data/` (git-ignored, so
+real logs are never committed):
+`mkdir -p data && journalctl -t sshd -t sshd-session -o short > data/auth.log`.
+The other tools in the series read only Loghub's CSV.
 
 The API key is read from `ANTHROPIC_API_KEY` or a `.env` file next to the
 script, which is git-ignored. Claude's answers for the sample are committed in
