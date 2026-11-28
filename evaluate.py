@@ -140,9 +140,12 @@ def build_report(mode, s, wrong_labels, wrong_ips, real, found, counted, reader,
             f"| Lines flagged for review | {s['review_flags']} |",
             f"| Claude errors that change a count, flagged | "
             f"{s['count_errors_flagged']} of {s['count_errors']} |"]
+    if mode == "cached":
+        out += [f"| Saved answers used (no API calls) | {getattr(reader, 'cached', 0)} |"]
     if stats:
-        out += [f"| API calls | {stats.get('api_calls', 0)} |",
-                f"| Cost | ${stats.get('cost_usd', 0):.4f} |"]
+        when = " (in the recorded run)" if mode == "cached" else ""
+        out += [f"| API calls{when} | {stats.get('api_calls', 0)} |",
+                f"| Cost{when} | ${stats.get('cost_usd', 0):.4f} |"]
     others = sorted((a for ip, a in counted.items() if ip not in real and not a.brute_force),
                     key=lambda a: -a.attempts)
     if others:

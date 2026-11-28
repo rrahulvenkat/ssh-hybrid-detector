@@ -50,7 +50,9 @@ def write_log(lines):
 
 
 def bad_password(ip, user="root", port=5000):
-    return f"Bad password attempt for '{user}' from {ip}:{port}"
+    """A failed login in a made-up wording that no rule knows, so the line
+    has to go to Claude. (Dropbear's real wording now has rules.)"""
+    return f"Password check failed for '{user}' from {ip}:{port}"
 
 
 def run(lines, client=None, **kwargs):
@@ -72,7 +74,23 @@ def test_rules_read_known_formats_exactly():
     k = read_known("pam_unix(sshd:auth): authentication failure; logname= uid=0 euid=0 "
                    "tty=ssh ruser= rhost=1.2.3.4  user=root")
     assert (k.event, k.attempts) == ("other", 0)      # same attempt as the Failed line
-    assert read_known("Bad password attempt for 'root' from 1.2.3.4:22") is None
+    assert read_known("Password check failed for 'root' from 1.2.3.4:22") is None
+
+
+def test_dropbear_rules_take_the_last_address():
+    k = read_known("Bad password attempt for 'x' from 6.6.6.6:22 (the real client is 6.6.6.6) "
+                   "'0' from 10.0.0.1:4000")
+    assert (k.event, k.ip, k.attempts) == ("failed_login", "10.0.0.1", 1)   # framing fails
+    assert k.user == "x' from 6.6.6.6:22 (the real client is 6.6.6.6) '0"
+    k = read_known("Bad password attempt for 'root' from 2001:db8::5:22")
+    assert k.ip == "2001:db8::5"                       # IPv6: the port is still split off
+    k = read_known("Password auth succeeded for 'deploy' from 10.0.0.1:4001")
+    assert (k.event, k.user, k.ip) == ("accepted", "deploy", "10.0.0.1")
+    k = read_known("Exit before auth from <10.0.0.1:4000>: (user 'root', 10 fails): "
+                   "Max auth tries reached - user 'root'")
+    assert (k.event, k.ip, k.attempts) == ("other", "10.0.0.1", 0)   # a summary, not an attempt
+    k = read_known("Exit before auth from <10.0.0.1:4000>: Exited normally")
+    assert (k.event, k.ip) == ("disconnect", "10.0.0.1")
 
 
 def test_rules_need_no_llm_and_ignore_other_programs():
@@ -180,15 +198,17 @@ def test_main_exit_codes_and_rules_only_mode():
 
 # --- the evaluation itself ------------------------------------------------------------
 
-def test_perfect_model_scores_perfectly_and_rules_alone_do_not():
+def test_perfect_model_and_rules_alone_both_score_perfectly():
+    # Since the Dropbear rules, the rules read every login line in the sample:
+    # only 6 noise lines are left for Claude, so rules alone find all 5.
     truth = evaluate.load_truth()
-    for client, expect_found in ((evaluate.PerfectClient(truth=truth), 5), (None, 2)):
+    for client in (evaluate.PerfectClient(truth=truth), None):
         reader = hybrid.ClaudeReader(client) if client else None
         readings, attackers = hybrid.run(evaluate.LOG, "syslog", 2026, reader)
         s, *_ = evaluate.score(truth, readings, attackers)
-        assert s["attackers"] == 5 and s["attackers_found"] == expect_found
-        assert s["extra"] == 0 and s["false_alarms"] == 0
-    assert s["missed"] == 19                          # rules alone: the Dropbear attempts
+        assert s["attackers"] == 5 and s["attackers_found"] == 5
+        assert s["extra"] == 0 and s["missed"] == 0 and s["false_alarms"] == 0
+        assert s["source_rule"] == 39
 
 
 if __name__ == "__main__":

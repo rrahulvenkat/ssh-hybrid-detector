@@ -7,16 +7,18 @@ that match NO rule are sent to Claude (see hybrid.py).
 
 Where these come from: every message type in the Loghub OpenSSH sample
 (27 templates), written as general sshd patterns rather than copies of the
-templates. Newer OpenSSH wording and other SSH servers (Dropbear) are left
-out on purpose: they are what the LLM fallback is for, and the review queue
-in the report is how new rules get added here.
+templates. The Dropbear rules came out of the review queue: the formats
+Claude read in the first run, checked against how Dropbear writes them, and
+turned into rules. Newer OpenSSH wording is still left to the LLM fallback,
+and the review queue in the report is how new rules get added here.
 
 Two rules about attacker-controlled text, learnt the hard way (see
 ssh-detection-eval):
   * A username can contain anything, spaces included, so it is matched with
     a greedy ".*". That makes the IP come from the LAST "from <ip> port <n>"
     on the line, which only sshd writes; a fake one inside the username
-    can't frame someone else.
+    can't frame someone else. Dropbear works the same way: the real
+    "from <ip>:<port>" is always at the end of the line.
   * "message repeated N times: [ ... ]" is N attempts, not 1 (read_known).
 """
 
@@ -86,6 +88,32 @@ FORMATS = [
     _rule("reverse_mapping", "other",
           r"reverse mapping checking getaddrinfo for \S+ \[(?P<ip>[^\]]+)\] "
           r"failed - POSSIBLE BREAK-IN ATTEMPT!$"),
+
+    # --- Dropbear ---------------------------------------------------------
+    # Dropbear writes the client as "<ip>:<port>" at the END of the line,
+    # after the quoted username, so the greedy username and the anchor at $
+    # take the real address even when the username carries a fake one.
+    # An IPv6 address has colons too; the greedy \S+ still leaves the port.
+    _rule("dropbear_bad_password", "failed_login",
+          r"Bad password attempt for '(?P<user>.*)' from (?P<ip>\S+):(?P<port>\d+)$",
+          counts=True),
+    _rule("dropbear_password_ok", "accepted",
+          r"Password auth succeeded for '(?P<user>.*)' from (?P<ip>\S+):(?P<port>\d+)$"),
+    _rule("dropbear_pubkey_ok", "accepted",
+          r"Pubkey auth succeeded for '(?P<user>.*)' with .* from (?P<ip>\S+):(?P<port>\d+)$"),
+    _rule("dropbear_child", "connection",
+          r"Child connection from (?P<ip>\S+):(?P<port>\d+)$"),
+    # "Exit before auth" puts the client FIRST, in <...>, before any text an
+    # attacker controls, so it is read from the start of the line. "Max auth
+    # tries reached" summarises failures already logged one by one: it is
+    # not an attempt itself, or every attempt would be counted twice.
+    _rule("dropbear_max_tries", "other",
+          r"Exit before auth from <(?P<ip>[^>]+):(?P<port>\d+)>: (?:.*: )?"
+          r"Max auth tries reached(?: - user '(?P<user>.*)')?$"),
+    _rule("dropbear_exit_before_auth", "disconnect",
+          r"Exit before auth from <(?P<ip>[^>]+):(?P<port>\d+)>: .*$"),
+    _rule("dropbear_exit", "disconnect",
+          r"Exit \((?P<user>.*)\) from <(?P<ip>[^>]+):(?P<port>\d+)>: .*$"),
 ]
 
 # syslog folds N identical lines into one of these.
